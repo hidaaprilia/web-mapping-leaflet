@@ -264,6 +264,18 @@ const MapModule = (function () {
     renderLabels();
   }
 
+  function isFeatureMatched(props, idSet) {
+    if (!props || !idSet || idSet.size === 0) return false;
+    const idBs = String(props.idbs || "").trim();
+    const idSls = String(props.idsls || "").trim();
+    const idSubSls = String(props.idsubsls || "").trim();
+
+    if (idBs && idSet.has(idBs)) return true;
+    if (idSubSls && idSet.has(idSubSls)) return true;
+    if (idSls && idSet.has(idSls)) return true;
+    return false;
+  }
+
   function renderGeoJson(geoJsonData, layerType, highlightedIds = new Set(), onFeatureClick = null) {
     currentLayerType = layerType;
     mainGeoJsonLayer.clearLayers();
@@ -277,31 +289,12 @@ const MapModule = (function () {
 
     mainGeoJsonLayer = L.geoJSON(geoJsonData, {
       style: function (feature) {
-        const idBs = String(feature.properties.idbs || "").trim();
-        const idSls = String(feature.properties.idsls || "").trim();
-        const idSubSls = String(feature.properties.idsubsls || "").trim();
-
-        const isHigh =
-          highlightedIds.has(idBs) ||
-          highlightedIds.has(idSls) ||
-          highlightedIds.has(idSubSls) ||
-          (idSubSls && highlightedIds.has(idSubSls.substring(0, 14))) ||
-          (idSls && highlightedIds.has(idSls + "00"));
-
+        const isHigh = isFeatureMatched(feature.properties, highlightedIds);
         return getStyle(feature, layerType, isHigh);
       },
       onEachFeature: function (feature, layer) {
         const p = feature.properties;
-        const idBs = String(p.idbs || "").trim();
-        const idSls = String(p.idsls || "").trim();
-        const idSubSls = String(p.idsubsls || "").trim();
-
-        const isHigh =
-          highlightedIds.has(idBs) ||
-          highlightedIds.has(idSls) ||
-          highlightedIds.has(idSubSls) ||
-          (idSubSls && highlightedIds.has(idSubSls.substring(0, 14))) ||
-          (idSls && highlightedIds.has(idSls + "00"));
+        const isHigh = isFeatureMatched(p, highlightedIds);
 
         if (isHigh) {
           highlightLayers.push(layer);
@@ -475,6 +468,7 @@ const MapModule = (function () {
   return {
     initMap,
     setBasemap,
+    isFeatureMatched,
     renderGeoJson,
     renderDesaOverlay,
     setLabelOptions,

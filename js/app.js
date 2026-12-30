@@ -701,7 +701,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     document.getElementById("btn-open-save-survey-modal").addEventListener("click", () => {
       const activeIds = state.highlightedIds.size > 0 
         ? Array.from(state.highlightedIds)
-        : (state.filteredData ? state.filteredData.features.map(f => state.currentMode === 'bs' ? f.properties.idbs : f.properties.idsls) : []);
+        : (state.filteredData ? state.filteredData.features.map(f => state.currentMode === 'bs' ? f.properties.idbs : (f.properties.idsubsls || f.properties.idsls)) : []);
 
       const previewBox = document.getElementById("survey-save-preview");
       previewBox.innerHTML = `<strong>Data Tersimpan:</strong> ${activeIds.length} wilayah (${state.currentMode === 'bs' ? 'Blok Sensus' : 'SLS'}).`;
@@ -720,7 +720,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
       const activeIds = state.highlightedIds.size > 0 
         ? Array.from(state.highlightedIds)
-        : (state.filteredData ? state.filteredData.features.map(f => String(state.currentMode === 'bs' ? f.properties.idbs : f.properties.idsls)) : []);
+        : (state.filteredData ? state.filteredData.features.map(f => String(state.currentMode === 'bs' ? f.properties.idbs : (f.properties.idsubsls || f.properties.idsls))) : []);
 
       const newSurvey = {
         id: "surv-" + Date.now(),
@@ -748,8 +748,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     document.getElementById("btn-mode-bs").classList.toggle("active", mode === "bs");
     document.getElementById("btn-mode-sls").classList.toggle("active", mode === "sls");
 
-    document.getElementById("search-label").innerText = mode === "bs" ? "Cari IDBS:" : "Cari IDSLS:";
-    document.getElementById("input-search-id").placeholder = mode === "bs" ? "Contoh: 1507010001..." : "Contoh: 1507010...";
+    document.getElementById("search-label").innerText = mode === "bs" ? "Cari IDBS:" : "Cari IDSLS / IDSUBSLS:";
+    document.getElementById("input-search-id").placeholder = mode === "bs" ? "Contoh: 1507030010007B (14 karakter)" : "14 karakter (IDSLS) / 16 karakter (IDSUBSLS)";
 
     populateKecamatanOptions();
     populateDesaOptions("");
@@ -819,16 +819,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
       // Filter: Hanya tampilkan target terunggah
       if (state.showOnlyUploaded && state.highlightedIds.size > 0) {
-        const idBs = String(p.idbs || "").trim();
-        const idSls = String(p.idsls || "").trim();
-        const idSubSls = String(p.idsubsls || "").trim();
-        const isMatched =
-          state.highlightedIds.has(idBs) ||
-          state.highlightedIds.has(idSls) ||
-          state.highlightedIds.has(idSubSls) ||
-          (idSubSls && state.highlightedIds.has(idSubSls.substring(0, 14))) ||
-          (idSls && state.highlightedIds.has(idSls + "00"));
-        if (!isMatched) return false;
+        if (!MapModule.isFeatureMatched(p, state.highlightedIds)) return false;
       }
 
       // Kecamatan Filter
@@ -841,12 +832,22 @@ document.addEventListener("DOMContentLoaded", async function () {
         return false;
       }
 
-      // Search ID Filter
+      // Search ID Filter (mendukung IDBS 14, IDSLS 14, dan IDSUBSLS 16 karakter)
       if (state.searchId) {
-        const idVal = String(state.currentMode === "bs" ? (p.idbs || "") : (p.idsls || ""));
-        const idSub = String(p.idsubsls || "");
-        if (!idVal.toLowerCase().includes(state.searchId.toLowerCase()) && !idSub.toLowerCase().includes(state.searchId.toLowerCase())) {
-          return false;
+        const q = state.searchId.toLowerCase();
+        if (state.currentMode === "bs") {
+          const idBs = String(p.idbs || "").toLowerCase();
+          if (!idBs.includes(q)) return false;
+        } else {
+          const idSls = String(p.idsls || "").toLowerCase();
+          const idSub = String(p.idsubsls || "").toLowerCase();
+          if (q.length === 16) {
+            if (idSub !== q) return false;
+          } else if (q.length === 14) {
+            if (idSls !== q) return false;
+          } else if (!idSls.includes(q) && !idSub.includes(q)) {
+            return false;
+          }
         }
       }
 
@@ -883,19 +884,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     // Jika ada target terpilih/tersorot, hitung statistik dari entitas yang tersorot
     let targetFeatures = features;
     if (hasSelection) {
-      const selected = features.filter((f) => {
-        const p = f.properties || {};
-        const idBs = String(p.idbs || "").trim();
-        const idSls = String(p.idsls || "").trim();
-        const idSubSls = String(p.idsubsls || "").trim();
-        return (
-          state.highlightedIds.has(idBs) ||
-          state.highlightedIds.has(idSls) ||
-          state.highlightedIds.has(idSubSls) ||
-          (idSubSls && state.highlightedIds.has(idSubSls.substring(0, 14))) ||
-          (idSls && state.highlightedIds.has(idSls + "00"))
-        );
-      });
+      const selected = features.filter((f) => MapModule.isFeatureMatched(f.properties, state.highlightedIds));
       if (selected.length > 0) {
         targetFeatures = selected;
       }
@@ -1023,19 +1012,22 @@ document.addEventListener("DOMContentLoaded", async function () {
           return;
         }
 
-        // Search for column idsubsls, idsls, idbs, etc.
+        // Search for column idsubsls (16 chars), idsls (14 chars), idbs (14 chars), etc.
         const sampleRow = json[0];
         const keys = Object.keys(sampleRow);
-        let targetCol = keys.find(
-          (k) =>
-            k.toLowerCase().includes("idsubsls") ||
-            k.toLowerCase().includes("idsls") ||
-            k.toLowerCase().includes("idbs") ||
-            k.toLowerCase().includes("id_sls") ||
-            k.toLowerCase().includes("id_bs")
-        );
+        const findCol = (patterns) =>
+          keys.find((k) => {
+            const norm = k.toLowerCase().replace(/[\s_-]+/g, "");
+            return patterns.some((pat) => norm.includes(pat));
+          });
 
-        // Fallback: check column containing values with '1507'
+        let targetCol =
+          findCol(["idsubsls"]) ||
+          findCol(["idsls"]) ||
+          findCol(["idbs"]) ||
+          findCol(["kodewilayah", "kdwilayah"]);
+
+        // Fallback: check column containing values starting with '1507'
         if (!targetCol) {
           targetCol = keys.find((k) =>
             json.some((row) => String(row[k] || "").trim().startsWith("1507"))
@@ -1047,21 +1039,13 @@ document.addEventListener("DOMContentLoaded", async function () {
 
         json.forEach((row) => {
           let val = String(row[targetCol] || "").trim();
-          const idMatch = val.match(/1507\d{10,12}/);
+          const idMatch = val.match(/1507\d{12}|1507[A-Za-z0-9]{10}/);
           if (idMatch) {
             val = idMatch[0];
           }
           if (val) {
             rawUploadedList.push(val);
             uploadedSearchSet.add(val);
-            // Jika 16 digit ID (subsls), sertakan juga prefix 14 digit idsls
-            if (val.length === 16) {
-              uploadedSearchSet.add(val.substring(0, 14));
-            }
-            // Jika 14 digit ID, sertakan juga sufiks '00'
-            if (val.length === 14) {
-              uploadedSearchSet.add(val + "00");
-            }
           }
         });
 
@@ -1071,20 +1055,13 @@ document.addEventListener("DOMContentLoaded", async function () {
 
         let bsMatchCount = 0;
         bsFeatures.forEach((f) => {
-          const idBs = String(f.properties && f.properties.idbs || "").trim();
-          if (uploadedSearchSet.has(idBs)) bsMatchCount++;
+          const idBs = String((f.properties && f.properties.idbs) || "").trim();
+          if (idBs && uploadedSearchSet.has(idBs)) bsMatchCount++;
         });
 
         let slsMatchCount = 0;
         slsFeatures.forEach((f) => {
-          const p = f.properties || {};
-          const idSls = String(p.idsls || "").trim();
-          const idSubSls = String(p.idsubsls || "").trim();
-          if (
-            uploadedSearchSet.has(idSls) ||
-            uploadedSearchSet.has(idSubSls) ||
-            (idSubSls && uploadedSearchSet.has(idSubSls.substring(0, 14)))
-          ) {
+          if (MapModule.isFeatureMatched(f.properties, uploadedSearchSet)) {
             slsMatchCount++;
           }
         });
@@ -1096,56 +1073,21 @@ document.addEventListener("DOMContentLoaded", async function () {
           switchMode("bs");
         }
 
-        // Ambil fitur pada mode aktif yang cocok
+        // Ambil fitur pada mode aktif yang cocok persis (14 char idbs/idsls, 16 char idsubsls)
         const activeRawData = getCurrentRawData();
-        const matchedIds = new Set();
-        const matchedPolygons = [];
+        const matchedPolygons = activeRawData.features.filter((f) =>
+          MapModule.isFeatureMatched(f.properties, uploadedSearchSet)
+        );
 
-        activeRawData.features.forEach((f) => {
-          const p = f.properties || {};
-          const idBs = String(p.idbs || "").trim();
-          const idSls = String(p.idsls || "").trim();
-          const idSubSls = String(p.idsubsls || "").trim();
-
-          const isMatch =
-            uploadedSearchSet.has(idBs) ||
-            uploadedSearchSet.has(idSls) ||
-            uploadedSearchSet.has(idSubSls) ||
-            (idSubSls && uploadedSearchSet.has(idSubSls.substring(0, 14))) ||
-            (idSls && uploadedSearchSet.has(idSls + "00"));
-
-          if (isMatch) {
-            if (state.currentMode === "bs") {
-              if (idBs) matchedIds.add(idBs);
-            } else {
-              if (idSls) matchedIds.add(idSls);
-              if (idSubSls) matchedIds.add(idSubSls);
-              if (idSubSls && idSubSls.length === 16) matchedIds.add(idSubSls.substring(0, 14));
-            }
-            matchedPolygons.push(f);
-          }
-        });
-
-        // Masukkan juga seluruh uploaded ID ke state.highlightedIds
-        uploadedSearchSet.forEach((id) => matchedIds.add(id));
-
-        state.highlightedIds = matchedIds;
+        state.highlightedIds = new Set(uploadedSearchSet);
         state.activeSurveyId = null;
         state.tableMode = "selected";
 
         // Hitung total baris unik sampel yang berhasil cocok
         const uniqueUploaded = Array.from(new Set(rawUploadedList));
         const matchedUploadedCount = uniqueUploaded.filter((uId) => {
-          const u14 = uId.length === 16 ? uId.substring(0, 14) : uId;
-          return matchedPolygons.some((f) => {
-            const p = f.properties || {};
-            return (
-              String(p.idbs || "").trim() === uId ||
-              String(p.idsls || "").trim() === uId ||
-              String(p.idsls || "").trim() === u14 ||
-              String(p.idsubsls || "").trim() === uId
-            );
-          });
+          const singleSet = new Set([uId]);
+          return matchedPolygons.some((f) => MapModule.isFeatureMatched(f.properties, singleSet));
         }).length;
 
         const infoEl = document.getElementById("upload-info");
@@ -1190,19 +1132,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const hasSelection = state.highlightedIds && state.highlightedIds.size > 0;
 
     if (hasSelection && state.tableMode === "selected") {
-      return allFiltered.filter((f) => {
-        const p = f.properties || {};
-        const idBs = String(p.idbs || "").trim();
-        const idSls = String(p.idsls || "").trim();
-        const idSubSls = String(p.idsubsls || "").trim();
-        return (
-          state.highlightedIds.has(idBs) ||
-          state.highlightedIds.has(idSls) ||
-          state.highlightedIds.has(idSubSls) ||
-          (idSubSls && state.highlightedIds.has(idSubSls.substring(0, 14))) ||
-          (idSls && state.highlightedIds.has(idSls + "00"))
-        );
-      });
+      return allFiltered.filter((f) => MapModule.isFeatureMatched(f.properties, state.highlightedIds));
     }
 
     return allFiltered;
@@ -1226,19 +1156,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const hasSelection = state.highlightedIds && state.highlightedIds.size > 0;
 
     const selectedFeatures = hasSelection
-      ? allFiltered.filter((f) => {
-          const p = f.properties || {};
-          const idBs = String(p.idbs || "").trim();
-          const idSls = String(p.idsls || "").trim();
-          const idSubSls = String(p.idsubsls || "").trim();
-          return (
-            state.highlightedIds.has(idBs) ||
-            state.highlightedIds.has(idSls) ||
-            state.highlightedIds.has(idSubSls) ||
-            (idSubSls && state.highlightedIds.has(idSubSls.substring(0, 14))) ||
-            (idSls && state.highlightedIds.has(idSls + "00"))
-          );
-        })
+      ? allFiltered.filter((f) => MapModule.isFeatureMatched(f.properties, state.highlightedIds))
       : [];
 
     if (countTabSelected) countTabSelected.innerText = selectedFeatures.length;
