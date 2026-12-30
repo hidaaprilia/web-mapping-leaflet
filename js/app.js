@@ -45,7 +45,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     state.bsData = await bsRes.json();
 
     updateLoading("Memuat data spasial Satuan Lingkungan Setempat (SLS 2026)...");
-    const slsRes = await fetch("data/peta_sls_202611507.geojson");
+    const slsRes = await fetch("data/peta_sls_202611507.geojson?v=20261230");
     state.slsData = await slsRes.json();
 
     hideLoading();
@@ -988,66 +988,100 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   // Handle Excel / CSV Upload
+  function normalizeUploadedId(rawVal) {
+    if (rawVal === null || rawVal === undefined || rawVal === "") return "";
+    let val;
+    if (typeof rawVal === "number") {
+      if (!Number.isFinite(rawVal)) return "";
+      val = String(Math.trunc(rawVal));
+    } else {
+      val = String(rawVal).trim();
+      if (/^\d+(\.\d+)?[eE][+-]?\d+$/.test(val)) {
+        const parsed = Number(val);
+        if (Number.isFinite(parsed)) val = String(Math.trunc(parsed));
+      }
+    }
+    const idMatch = val.match(/1507\d{12}|1507[A-Za-z0-9]{10}/);
+    return idMatch ? idMatch[0] : val;
+  }
+
+  function extractIdsFromRows(rows) {
+    if (!rows || rows.length === 0) return { ids: [], usedCols: [] };
+    const keys = Object.keys(rows[0]);
+    const matchCols = (predicate) =>
+      keys.filter((k) => predicate(k.toLowerCase().replace(/[\s_-]+/g, "")));
+
+    const subSlsCols = matchCols((norm) => norm.includes("idsubsls"));
+    const slsCols = matchCols((norm) => norm.includes("idsls") && !norm.includes("idsubsls"));
+    const bsCols = matchCols((norm) => norm.includes("idbs"));
+    const wilCols = matchCols((norm) => norm.includes("kodewilayah") || norm.includes("kdwilayah"));
+
+    const orderedGroups = [subSlsCols, slsCols, bsCols, wilCols];
+    const hasNamedCols = orderedGroups.some((g) => g.length > 0);
+    const fallbackCols = hasNamedCols
+      ? []
+      : keys.filter((k) =>
+          rows.some((r) => /^1507[A-Za-z0-9]{10,12}$/.test(normalizeUploadedId(r[k])))
+        );
+
+    const candidateGroups = hasNamedCols ? orderedGroups : [fallbackCols.length > 0 ? fallbackCols : [keys[0]]];
+    const ids = [];
+    const usedColSet = new Set();
+
+    rows.forEach((row) => {
+      for (const group of candidateGroups) {
+        let picked = "";
+        for (const col of group) {
+          const val = normalizeUploadedId(row[col]);
+          if (val) {
+            picked = val;
+            usedColSet.add(col);
+            break;
+          }
+        }
+        if (picked) {
+          ids.push(picked);
+          break;
+        }
+      }
+    });
+
+    return { ids, usedCols: Array.from(usedColSet) };
+  }
+
   function handleFileUpload(e) {
     const file = e.target.files[0];
     if (!file) return;
 
+    const isCsv = file.name.toLowerCase().endsWith(".csv");
     const reader = new FileReader();
     reader.onload = function (evt) {
       try {
         const data = evt.target.result;
-        let workbook;
-        if (file.name.endsWith(".csv")) {
-          workbook = XLSX.read(data, { type: "string" });
-        } else {
-          workbook = XLSX.read(data, { type: "binary", raw: false });
-        }
+        const workbook = isCsv
+          ? XLSX.read(data, { type: "string", raw: true })
+          : XLSX.read(new Uint8Array(data), { type: "array", raw: true });
 
-        const firstSheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[firstSheetName];
-        const json = XLSX.utils.sheet_to_json(worksheet, { defval: "", raw: false });
+        const sheetResults = workbook.SheetNames.map((sheetName) => {
+          const ws = workbook.Sheets[sheetName];
+          const rows = XLSX.utils.sheet_to_json(ws, { defval: "", raw: true });
+          const extracted = extractIdsFromRows(rows);
+          return { sheetName, ...extracted };
+        }).filter((s) => s.ids.length > 0);
 
-        if (json.length === 0) {
-          alert("File kosong!");
+        if (sheetResults.length === 0) {
+          alert("Tidak ada data ID (idbs, idsls, atau idsubsls) yang ditemukan di file!");
           return;
         }
 
-        // Search for column idsubsls (16 chars), idsls (14 chars), idbs (14 chars), etc.
-        const sampleRow = json[0];
-        const keys = Object.keys(sampleRow);
-        const findCol = (patterns) =>
-          keys.find((k) => {
-            const norm = k.toLowerCase().replace(/[\s_-]+/g, "");
-            return patterns.some((pat) => norm.includes(pat));
-          });
-
-        let targetCol =
-          findCol(["idsubsls"]) ||
-          findCol(["idsls"]) ||
-          findCol(["idbs"]) ||
-          findCol(["kodewilayah", "kdwilayah"]);
-
-        // Fallback: check column containing values starting with '1507'
-        if (!targetCol) {
-          targetCol = keys.find((k) =>
-            json.some((row) => String(row[k] || "").trim().startsWith("1507"))
-          ) || keys[0];
-        }
-
-        const rawUploadedList = [];
-        const uploadedSearchSet = new Set();
-
-        json.forEach((row) => {
-          let val = String(row[targetCol] || "").trim();
-          const idMatch = val.match(/1507\d{12}|1507[A-Za-z0-9]{10}/);
-          if (idMatch) {
-            val = idMatch[0];
-          }
-          if (val) {
-            rawUploadedList.push(val);
-            uploadedSearchSet.add(val);
-          }
-        });
+        // Jika workbook memiliki banyak sheet (misal template), utamakan sheet data selain 'Contoh...'
+        const nonExample = sheetResults.find(
+          (s) => !s.sheetName.trim().toLowerCase().startsWith("contoh")
+        );
+        const chosenSheet = nonExample || sheetResults[0];
+        const rawUploadedList = chosenSheet.ids;
+        const uploadedSearchSet = new Set(rawUploadedList);
+        const targetColLabel = chosenSheet.usedCols.join(", ") || "-";
 
         // Uji kecocokan di data BS vs SLS untuk auto-switch mode jika diperlukan
         const bsFeatures = state.bsData && state.bsData.features ? state.bsData.features : [];
@@ -1073,6 +1107,18 @@ document.addEventListener("DOMContentLoaded", async function () {
           switchMode("bs");
         }
 
+        // Bersihkan filter wilayah/search lama agar target upload pasti muncul
+        state.selectedKecamatan = "";
+        state.selectedDesa = "";
+        state.searchId = "";
+        const selKec = document.getElementById("filter-kecamatan");
+        const selDesa = document.getElementById("filter-desa");
+        const inpSearch = document.getElementById("input-search-id");
+        if (selKec) selKec.value = "";
+        populateDesaOptions("");
+        if (selDesa) selDesa.value = "";
+        if (inpSearch) inpSearch.value = "";
+
         // Ambil fitur pada mode aktif yang cocok persis (14 char idbs/idsls, 16 char idsubsls)
         const activeRawData = getCurrentRawData();
         const matchedPolygons = activeRawData.features.filter((f) =>
@@ -1091,7 +1137,8 @@ document.addEventListener("DOMContentLoaded", async function () {
         }).length;
 
         const infoEl = document.getElementById("upload-info");
-        infoEl.innerHTML = `✓ <strong>${matchedUploadedCount}</strong> dari <strong>${uniqueUploaded.length}</strong> target cocok di peta (Kolom: <code>${targetCol}</code>). Poligon disorot oranye.`;
+        const sheetInfo = workbook.SheetNames.length > 1 ? ` | Sheet: <code>${chosenSheet.sheetName}</code>` : "";
+        infoEl.innerHTML = `✓ <strong>${matchedUploadedCount}</strong> dari <strong>${uniqueUploaded.length}</strong> target cocok di peta (Kolom: <code>${targetColLabel}</code>${sheetInfo}). Poligon disorot oranye.`;
         infoEl.style.color = "#15803d";
 
         const containerOnlySamples = document.getElementById("container-only-samples");
@@ -1119,10 +1166,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       }
     };
 
-    if (file.name.endsWith(".csv")) {
+    if (isCsv) {
       reader.readAsText(file);
     } else {
-      reader.readAsBinaryString(file);
+      reader.readAsArrayBuffer(file);
     }
   }
 
