@@ -948,7 +948,11 @@ document.addEventListener("DOMContentLoaded", async function () {
           <strong>Kode SLS:</strong> ${props.kdsls || "-"}<br>
           <strong>Nama SLS:</strong> ${props.nmsls || "-"}<br>
           <strong>Nama DESA:</strong> ${props.nmdesa || "-"}<br>
-          <strong>Kecamatan:</strong> ${props.nmkec || "-"}
+          <strong>Kecamatan:</strong> ${props.nmkec || "-"}<br>
+          <strong>Usaha BKU Total:</strong> ${Number(props.usaha_bku_total ?? 0).toLocaleString("id-ID")}<br>
+          <strong>Usaha Dalam Keluarga Total:</strong> ${Number(props.usaha_dalam_keluarga_total ?? 0).toLocaleString("id-ID")}<br>
+          <strong>Keluarga Total:</strong> ${Number(props.keluarga_total ?? 0).toLocaleString("id-ID")}<br>
+          <strong>Anggota Keluarga Total:</strong> ${Number(props.anggota_keluarga_total ?? 0).toLocaleString("id-ID")}
         </div>
       `;
     }
@@ -1258,7 +1262,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
 
     if (features.length === 0) {
-      tableBody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 18px;">Tidak ada data yang sesuai filter atau pilihan ID.</td></tr>';
+      const emptyColspan = state.currentMode === "bs" ? 9 : 13;
+      tableBody.innerHTML = `<tr><td colspan="${emptyColspan}" style="text-align:center; padding: 18px;">Tidak ada data yang sesuai filter atau pilihan ID.</td></tr>`;
       return;
     }
 
@@ -1305,6 +1310,10 @@ document.addEventListener("DOMContentLoaded", async function () {
           <th>Nama SLS</th>
           <th>Kecamatan</th>
           <th>Desa</th>
+          <th>Usaha BKU Total</th>
+          <th>Usaha Dalam Keluarga Total</th>
+          <th>Keluarga Total</th>
+          <th>Anggota Keluarga Total</th>
           <th>Aksi</th>
         </tr>
       `;
@@ -1322,6 +1331,10 @@ document.addEventListener("DOMContentLoaded", async function () {
           <td>${p.nmsls || "-"}</td>
           <td>${p.nmkec || "-"}</td>
           <td>${p.nmdesa || "-"}</td>
+          <td>${Number(p.usaha_bku_total ?? 0).toLocaleString("id-ID")}</td>
+          <td>${Number(p.usaha_dalam_keluarga_total ?? 0).toLocaleString("id-ID")}</td>
+          <td>${Number(p.keluarga_total ?? 0).toLocaleString("id-ID")}</td>
+          <td>${Number(p.anggota_keluarga_total ?? 0).toLocaleString("id-ID")}</td>
           <td><button class="btn btn-secondary" style="padding:2px 8px;font-size:0.7rem;" onclick="window.zoomToId('${p.idsubsls || p.idsls}')">Fokus</button></td>
         `;
         tableBody.appendChild(tr);
@@ -1365,6 +1378,10 @@ document.addEventListener("DOMContentLoaded", async function () {
           Nama_SLS: p.nmsls,
           Kecamatan: p.nmkec,
           Desa: p.nmdesa,
+          Usaha_BKU_Total: p.usaha_bku_total ?? 0,
+          Usaha_Dalam_Keluarga_Total: p.usaha_dalam_keluarga_total ?? 0,
+          Keluarga_Total: p.keluarga_total ?? 0,
+          Anggota_Keluarga_Total: p.anggota_keluarga_total ?? 0,
         };
       }
     });

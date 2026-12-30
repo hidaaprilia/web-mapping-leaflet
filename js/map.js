@@ -211,7 +211,11 @@ const MapModule = (function () {
             `<strong>Kode SLS:</strong> ${p.kdsls || "-"}<br>` +
             `<strong>Nama SLS:</strong> ${namaSls}<br>` +
             `<strong>Nama DESA:</strong> ${namaDesa}<br>` +
-            `<strong>Kecamatan:</strong> ${namaKec}`;
+            `<strong>Kecamatan:</strong> ${namaKec}<br>` +
+            `<strong>Usaha BKU Total:</strong> ${Number(p.usaha_bku_total ?? 0).toLocaleString("id-ID")}<br>` +
+            `<strong>Usaha Dlm Keluarga Total:</strong> ${Number(p.usaha_dalam_keluarga_total ?? 0).toLocaleString("id-ID")}<br>` +
+            `<strong>Keluarga Total:</strong> ${Number(p.keluarga_total ?? 0).toLocaleString("id-ID")}<br>` +
+            `<strong>Anggota Keluarga Total:</strong> ${Number(p.anggota_keluarga_total ?? 0).toLocaleString("id-ID")}`;
         }
 
         // Tooltip on Hover
@@ -315,6 +319,10 @@ const MapModule = (function () {
           <div class="popup-row"><span class="popup-label">Nama SLS:</span><span class="popup-val">${props.nmsls || "-"}</span></div>
           <div class="popup-row"><span class="popup-label">Nama DESA:</span><span class="popup-val">${props.nmdesa || "-"}</span></div>
           <div class="popup-row"><span class="popup-label">Kecamatan:</span><span class="popup-val">${props.nmkec || "-"}</span></div>
+          <div class="popup-row"><span class="popup-label">Usaha BKU Total:</span><span class="popup-val">${Number(props.usaha_bku_total ?? 0).toLocaleString("id-ID")}</span></div>
+          <div class="popup-row"><span class="popup-label">Usaha Dalam Keluarga Total:</span><span class="popup-val">${Number(props.usaha_dalam_keluarga_total ?? 0).toLocaleString("id-ID")}</span></div>
+          <div class="popup-row"><span class="popup-label">Keluarga Total:</span><span class="popup-val">${Number(props.keluarga_total ?? 0).toLocaleString("id-ID")}</span></div>
+          <div class="popup-row"><span class="popup-label">Anggota Keluarga Total:</span><span class="popup-val">${Number(props.anggota_keluarga_total ?? 0).toLocaleString("id-ID")}</span></div>
         </div>
       `;
     }
