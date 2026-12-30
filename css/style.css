@@ -601,6 +601,53 @@ body {
   color: #34d399 !important;
 }
 
+/* Polygon Map Labels with White Buffer (Zoom-Responsive) */
+.polygon-map-label-icon {
+  background: transparent !important;
+  border: none !important;
+  pointer-events: none !important;
+}
+
+.polygon-map-label-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%) scale(var(--map-label-scale, 0.55));
+  transform-origin: center center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  color: #0f172a;
+  line-height: 1.15;
+  pointer-events: none;
+  user-select: none;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px #ffffff;
+  text-shadow:
+    -1px -1px 0 #ffffff,
+     1px -1px 0 #ffffff,
+    -1px  1px 0 #ffffff,
+     1px  1px 0 #ffffff,
+     0px -1px 0 #ffffff,
+     0px  1px 0 #ffffff,
+    -1px  0px 0 #ffffff,
+     1px  0px 0 #ffffff;
+}
+
+.polygon-map-label-id {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.polygon-map-label-name {
+  font-size: 9px;
+  font-weight: 700;
+}
+
 /* Loading overlay */
 #loading-overlay {
   position: absolute;

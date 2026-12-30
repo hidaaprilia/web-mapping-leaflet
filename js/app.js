@@ -414,6 +414,19 @@ document.addEventListener("DOMContentLoaded", async function () {
       MapModule.renderDesaOverlay(state.desaData, e.target.checked);
     });
 
+    // Label Wilayah Peta checkboxes (IDSUBSLS atas, Nama SLS bawah)
+    const chkLabelId = document.getElementById("chk-label-idsubsls");
+    const chkLabelName = document.getElementById("chk-label-nmsls");
+    const syncLabelOptions = () => {
+      MapModule.setLabelOptions({
+        showId: chkLabelId ? chkLabelId.checked : true,
+        showName: chkLabelName ? chkLabelName.checked : true,
+      });
+    };
+    if (chkLabelId) chkLabelId.addEventListener("change", syncLabelOptions);
+    if (chkLabelName) chkLabelName.addEventListener("change", syncLabelOptions);
+    syncLabelOptions();
+
     // Filter Kecamatan & Desa
     populateKecamatanOptions();
     const selectKec = document.getElementById("filter-kecamatan");

@@ -29,6 +29,9 @@ const MapModule = (function () {
   let mainGeoJsonLayer;
   let desaOverlayLayer;
   let highlightLayer;
+  let labelLayerGroup;
+  let currentLayerType = "bs";
+  let labelOptions = { showId: true, showName: true };
 
   // Tanjung Jabung Barat center & bounds
   const INITIAL_CENTER = [-1.09179, 103.10924];
@@ -81,6 +84,10 @@ const MapModule = (function () {
     mainGeoJsonLayer = L.geoJSON(null).addTo(map);
     desaOverlayLayer = L.geoJSON(null).addTo(map);
     highlightLayer = L.geoJSON(null).addTo(map);
+    labelLayerGroup = L.layerGroup().addTo(map);
+
+    updateLabelScale();
+    map.on("zoomend", updateLabelScale);
 
     // Track coordinates on mouse move
     map.on("mousemove", function (e) {
@@ -144,8 +151,123 @@ const MapModule = (function () {
     }
   }
 
+  function getLabelScaleForZoom(zoom) {
+    if (zoom <= 10) return 0.45;
+    if (zoom === 11) return 0.55;
+    if (zoom === 12) return 0.65;
+    if (zoom === 13) return 0.75;
+    if (zoom === 14) return 0.85;
+    if (zoom === 15) return 0.95;
+    if (zoom === 16) return 1.05;
+    if (zoom === 17) return 1.15;
+    return 1.25;
+  }
+
+  function updateLabelScale() {
+    if (!map) return;
+    const container = map.getContainer();
+    if (container) {
+      container.style.setProperty("--map-label-scale", String(getLabelScaleForZoom(map.getZoom())));
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function getFeatureVisualCenter(feature, layer) {
+    const geom = feature && feature.geometry;
+    if (geom && geom.type === "MultiPolygon" && Array.isArray(geom.coordinates) && geom.coordinates.length > 1) {
+      let bestBounds = null;
+      let bestArea = -1;
+      geom.coordinates.forEach((polyCoords) => {
+        const ring = polyCoords && polyCoords[0];
+        if (!ring || ring.length === 0) return;
+        let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+        ring.forEach(([lng, lat]) => {
+          if (lng < minLng) minLng = lng;
+          if (lng > maxLng) maxLng = lng;
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+        });
+        const area = (maxLng - minLng) * (maxLat - minLat);
+        if (area > bestArea) {
+          bestArea = area;
+          bestBounds = L.latLngBounds([minLat, minLng], [maxLat, maxLng]);
+        }
+      });
+      if (bestBounds && bestBounds.isValid()) {
+        return bestBounds.getCenter();
+      }
+    }
+    try {
+      return layer.getBounds().getCenter();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function renderLabels() {
+    if (!labelLayerGroup) return;
+    labelLayerGroup.clearLayers();
+
+    if (!labelOptions.showId && !labelOptions.showName) {
+      return;
+    }
+
+    mainGeoJsonLayer.eachLayer(function (layer) {
+      const feature = layer.feature;
+      const p = (feature && feature.properties) || {};
+      const center = getFeatureVisualCenter(feature, layer);
+      if (!center) return;
+
+      const idText = currentLayerType === "bs"
+        ? (p.idbs || "")
+        : (p.idsubsls || (p.idsls ? p.idsls + (p.kdsubsls || "00") : ""));
+      const nameText = currentLayerType === "bs"
+        ? (p.nmsls || p.nmdesa || "")
+        : (p.nmsls || "");
+
+      const lines = [];
+      if (labelOptions.showId && idText) {
+        lines.push(`<span class="polygon-map-label-id">${escapeHtml(idText)}</span>`);
+      }
+      if (labelOptions.showName && nameText) {
+        lines.push(`<span class="polygon-map-label-name">${escapeHtml(nameText)}</span>`);
+      }
+      if (lines.length === 0) return;
+
+      const icon = L.divIcon({
+        className: "polygon-map-label-icon",
+        html: `<div class="polygon-map-label-inner">${lines.join("")}</div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+
+      L.marker(center, {
+        icon,
+        interactive: false,
+        keyboard: false,
+      }).addTo(labelLayerGroup);
+    });
+  }
+
+  function setLabelOptions(options) {
+    labelOptions = {
+      showId: Boolean(options && options.showId),
+      showName: Boolean(options && options.showName),
+    };
+    renderLabels();
+  }
+
   function renderGeoJson(geoJsonData, layerType, highlightedIds = new Set(), onFeatureClick = null) {
+    currentLayerType = layerType;
     mainGeoJsonLayer.clearLayers();
+    if (labelLayerGroup) labelLayerGroup.clearLayers();
 
     if (!geoJsonData || !geoJsonData.features || geoJsonData.features.length === 0) {
       return;
@@ -253,6 +375,9 @@ const MapModule = (function () {
       } catch (e) {}
     });
 
+    // Render zoom-responsive white-buffered polygon labels
+    renderLabels();
+
     // Zoom to fit bounds if features exist and not specifically handling upload zoom
     if (geoJsonData.features.length > 0 && highlightedIds.size === 0) {
       try {
@@ -352,6 +477,7 @@ const MapModule = (function () {
     setBasemap,
     renderGeoJson,
     renderDesaOverlay,
+    setLabelOptions,
     zoomToFeatureById,
     resetView,
     getMap: () => map,
