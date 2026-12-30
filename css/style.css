@@ -74,6 +74,23 @@ body {
   justify-content: space-between;
 }
 
+.sidebar-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sidebar-header-logo {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.96);
+  padding: 5px;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  flex-shrink: 0;
+}
+
 .sidebar-header-title h1 {
   font-size: 1.22rem;
   font-weight: 800;
